@@ -1,0 +1,15 @@
+{
+  "files": {
+    "main.css": "/sales-analyzer/static/css/main.8e0c7a0b.css",
+    "main.js": "/sales-analyzer/static/js/main.82566e99.js",
+    "static/js/453.f14cdb76.chunk.js": "/sales-analyzer/static/js/453.f14cdb76.chunk.js",
+    "index.html": "/sales-analyzer/index.html",
+    "main.8e0c7a0b.css.map": "/sales-analyzer/static/css/main.8e0c7a0b.css.map",
+    "main.82566e99.js.map": "/sales-analyzer/static/js/main.82566e99.js.map",
+    "453.f14cdb76.chunk.js.map": "/sales-analyzer/static/js/453.f14cdb76.chunk.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.8e0c7a0b.css",
+    "static/js/main.82566e99.js"
+  ]
+}
