@@ -206,7 +206,7 @@ export const getTrendSummary = (trends: ProductTrend[]) => {
     strongDeclineProducts: strongDecline.length,
     avgGrowthRate,
     avgDeclineRate,
-    growthPercentage: (growth.length / trends.length) * 100,
-    declinePercentage: (decline.length / trends.length) * 100
+    growthPercentage: trends.length > 0 ? (growth.length / trends.length) * 100 : 0,
+    declinePercentage: trends.length > 0 ? (decline.length / trends.length) * 100 : 0
   };
 };

@@ -1,22 +1,106 @@
-import React, { useMemo, useState } from 'react';
-import { MapPin, Info, BarChart3 } from 'lucide-react';
+import React, { useMemo, useState, useCallback } from 'react';
+import { ComposableMap, Geographies, Geography, ZoomableGroup } from 'react-simple-maps';
+import { MapPin, Info, BarChart3, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { SalesData } from '../types';
 import { formatNumber } from '../utils/dataProcessing';
 import {
   getGeoStatistics,
   generateGeoSuggestions
 } from '../utils/geoUtils';
-import { MAP_LEGEND_SCALES } from '../data/franceGeoData';
+import { getSectorByDepartment } from '../data/sectors';
+
+// GeoJSON des départements français (source officielle)
+const FRANCE_GEO_URL = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements.geojson';
 
 interface FranceMapProps {
   data: SalesData[];
 }
 
+interface TooltipData {
+  name: string;
+  code: string;
+  units: number;
+  salesRep: string;
+  x: number;
+  y: number;
+}
+
+// Échelle de couleurs pour le dark theme
+const COLOR_SCALE = [
+  { min: 0, max: 0, color: '#1e293b', label: 'Aucune vente' },
+  { min: 1, max: 50, color: '#1e3a5f', label: '1-50' },
+  { min: 51, max: 100, color: '#1d4ed8', label: '51-100' },
+  { min: 101, max: 200, color: '#3b82f6', label: '101-200' },
+  { min: 201, max: 500, color: '#60a5fa', label: '201-500' },
+  { min: 501, max: Infinity, color: '#93c5fd', label: '500+' },
+];
+
+const getColorByUnits = (units: number): string => {
+  for (const scale of COLOR_SCALE) {
+    if (units >= scale.min && units <= scale.max) {
+      return scale.color;
+    }
+  }
+  return '#1e293b';
+};
+
 export const FranceMap: React.FC<FranceMapProps> = ({ data }) => {
-  const [viewMode, setViewMode] = useState<'map' | 'stats'>('stats'); // Start with stats view since map is simplified
+  const [viewMode, setViewMode] = useState<'map' | 'stats'>('map');
+  const [tooltip, setTooltip] = useState<TooltipData | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [center, setCenter] = useState<[number, number]>([2.5, 46.5]);
 
   const geoStats = useMemo(() => getGeoStatistics(data), [data]);
   const suggestions = useMemo(() => generateGeoSuggestions(data), [data]);
+
+  // Calculer les ventes par département
+  const salesByDept = useMemo(() => {
+    const result: { [key: string]: number } = {};
+    data.forEach(item => {
+      const dept = item.dept.padStart(2, '0');
+      result[dept] = (result[dept] || 0) + item.unites;
+    });
+    return result;
+  }, [data]);
+
+  // Trouver le max pour la normalisation
+  const maxSales = useMemo(() => {
+    const values = Object.values(salesByDept);
+    return values.length > 0 ? Math.max(...values) : 0;
+  }, [salesByDept]);
+
+  const handleZoomIn = useCallback(() => {
+    setZoom(prev => Math.min(prev * 1.5, 8));
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    setZoom(prev => Math.max(prev / 1.5, 1));
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setZoom(1);
+    setCenter([2.5, 46.5]);
+  }, []);
+
+  const handleMouseEnter = useCallback((geo: any, event: React.MouseEvent) => {
+    const deptCode = geo.properties.code;
+    const deptName = geo.properties.nom;
+    const units = salesByDept[deptCode] || 0;
+    const salesRep = getSectorByDepartment(deptCode);
+
+    setTooltip({
+      name: deptName,
+      code: deptCode,
+      units,
+      salesRep: salesRep || 'Non assigné',
+      x: event.clientX,
+      y: event.clientY
+    });
+  }, [salesByDept]);
+
+  const handleMouseLeave = useCallback(() => {
+    setTooltip(null);
+  }, []);
 
   return (
     <div className="france-map">
@@ -44,27 +128,138 @@ export const FranceMap: React.FC<FranceMapProps> = ({ data }) => {
       </div>
 
       {viewMode === 'map' ? (
-        <div className="map-container">
-          <div className="map-placeholder">
-            <div className="placeholder-content">
-              <MapPin size={64} />
-              <h3>Carte Interactive France</h3>
-              <p>Fonctionnalité de carte interactive en cours de développement.</p>
-              <p>Utilisez l'onglet "Statistiques" pour voir les données géographiques détaillées.</p>
+        <div className="map-view-container">
+          <div className="map-main">
+            <div className="map-canvas">
+              {/* Contrôles de zoom */}
+              <div className="map-zoom-controls">
+                <button onClick={handleZoomIn} title="Zoom avant">
+                  <ZoomIn size={18} />
+                </button>
+                <button onClick={handleZoomOut} title="Zoom arrière">
+                  <ZoomOut size={18} />
+                </button>
+                <button onClick={handleReset} title="Réinitialiser">
+                  <RotateCcw size={18} />
+                </button>
+              </div>
 
-              {/* Légende simplifiée */}
-              <div className="simple-legend">
-                <h4>Volume des ventes</h4>
-                {MAP_LEGEND_SCALES.slice(0, 4).map((scale, index) => (
+              <ComposableMap
+                projection="geoMercator"
+                projectionConfig={{
+                  center: [2.5, 46.5],
+                  scale: 2800
+                }}
+                width={800}
+                height={600}
+              >
+                <ZoomableGroup
+                  zoom={zoom}
+                  center={center}
+                >
+                  <Geographies geography={FRANCE_GEO_URL}>
+                    {({ geographies }) =>
+                      geographies.map((geo) => {
+                        const deptCode = geo.properties.code;
+                        const units = salesByDept[deptCode] || 0;
+                        const fillColor = getColorByUnits(units);
+
+                        return (
+                          <Geography
+                            key={geo.rsmKey}
+                            geography={geo}
+                            fill={fillColor}
+                            stroke="#334155"
+                            strokeWidth={0.5}
+                            style={{
+                              default: {
+                                outline: 'none',
+                                transition: 'all 0.2s ease'
+                              },
+                              hover: {
+                                fill: '#f59e0b',
+                                stroke: '#fbbf24',
+                                strokeWidth: 1.5,
+                                outline: 'none',
+                                cursor: 'pointer'
+                              },
+                              pressed: {
+                                fill: '#d97706',
+                                outline: 'none'
+                              }
+                            }}
+                            onMouseEnter={(e) => handleMouseEnter(geo, e)}
+                            onMouseLeave={handleMouseLeave}
+                          />
+                        );
+                      })
+                    }
+                  </Geographies>
+                </ZoomableGroup>
+              </ComposableMap>
+
+              {/* Tooltip */}
+              {tooltip && (
+                <div
+                  className="map-tooltip"
+                  style={{
+                    left: tooltip.x + 10,
+                    top: tooltip.y - 10,
+                    position: 'fixed'
+                  }}
+                >
+                  <div className="tooltip-header">
+                    <span className="tooltip-name">{tooltip.name}</span>
+                    <span className="tooltip-code">({tooltip.code})</span>
+                  </div>
+                  <div className="tooltip-stats">
+                    <div className="tooltip-stat">
+                      <span className="tooltip-value">{formatNumber(tooltip.units)}</span>
+                      <span className="tooltip-label">unités vendues</span>
+                    </div>
+                  </div>
+                  <div className="tooltip-rep">
+                    <span className="tooltip-rep-label">Commercial:</span>
+                    <span className="tooltip-rep-name">{tooltip.salesRep}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Légende */}
+            <div className="map-legend">
+              <h4>Volume des ventes</h4>
+              <div className="legend-items">
+                {COLOR_SCALE.map((scale, index) => (
                   <div key={index} className="legend-item">
                     <div
                       className="legend-color"
-                      style={{ backgroundColor: scale.color, width: '20px', height: '20px', borderRadius: '3px' }}
-                    ></div>
+                      style={{ backgroundColor: scale.color }}
+                    />
                     <span className="legend-label">{scale.label}</span>
                   </div>
                 ))}
               </div>
+              <div className="legend-info">
+                <p>Max: <strong>{formatNumber(maxSales)}</strong> unités</p>
+                <p>Départements actifs: <strong>{geoStats.activeDepartments}</strong></p>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Stats */}
+          <div className="map-quick-stats">
+            <div className="quick-stat">
+              <span className="quick-stat-value">{geoStats.activeDepartments}</span>
+              <span className="quick-stat-label">Départements</span>
+            </div>
+            <div className="quick-stat">
+              <span className="quick-stat-value">{geoStats.coverage.toFixed(0)}%</span>
+              <span className="quick-stat-label">Couverture</span>
+            </div>
+            <div className="quick-stat">
+              <span className="quick-stat-value">{geoStats.activeRegions}</span>
+              <span className="quick-stat-label">Régions</span>
             </div>
           </div>
         </div>
